@@ -37,7 +37,9 @@
   .plots2 { display: grid; grid-template-columns: 1fr 1fr 170px; gap: 12px; }
   @media (max-width: 1100px) { .plots2 { grid-template-columns: 1fr; } }
   canvas { width: 100%; display: block; touch-action: none; }
-  #uCanvas { height: 400px; cursor: crosshair; }
+  #uCanvas { height: 360px; cursor: crosshair; }
+  #pCanvas { height: 230px; }
+  .phys-cap { font-size: 14px; margin: 0 0 4px; }
   .small canvas { height: 210px; }
   .plot-title { font-size: 13px; color: var(--muted); margin: 0 0 4px; display: flex; justify-content: space-between; }
   #eqList button { display: block; width: 100%; text-align: left; margin-top: 5px; font-size: 13px; }
@@ -94,6 +96,7 @@
     </div>
 
     <div class="card checks">
+      <label><input type="checkbox" id="showPhys" checked> Show the real-world picture</label>
       <label><input type="checkbox" id="showEq" checked> Mark equilibrium points</label>
       <label><input type="checkbox" id="showForbidden" checked> Shade regions where U &gt; E</label>
       <label><input type="checkbox" id="showTangent"> Show the slope (tangent line)</label>
@@ -108,6 +111,11 @@
   </aside>
 
   <section class="main">
+    <div class="card" id="physCard">
+      <div class="plot-title"><span>Real-world picture</span></div>
+      <div class="phys-cap" id="physCap"></div>
+      <canvas id="pCanvas"></canvas>
+    </div>
     <div class="card">
       <div class="plot-title"><span id="uTitle">U(x)</span><span class="status" id="status"></span></div>
       <canvas id="uCanvas"></canvas>
@@ -233,7 +241,7 @@ function compileExpr(src) {
 const S = {
   sc: null, U: null, xr: [0, 1], yr: [0, 1],
   x: 0, v: 0, t: 0, m: 1, b: 0, speed: 1,
-  running: false, escaped: false, hist: [], eqs: [], dragging: false
+  running: false, escaped: false, hist: [], eqs: [], dragging: false, th: 0, trail: []
 };
 const $ = id => document.getElementById(id);
 
@@ -512,7 +520,137 @@ function drawE() {
     `<span>F</span><span>${fmt(-dU(S.x))}</span>`;
 }
 
-function drawAll() { drawU(); drawF(); drawT(); drawE(); }
+// ---------- Real-world picture ----------
+const PHYS = {
+  spring: { kind: "spring", cap: "A block on a spring. x is how far the spring is stretched (+) or compressed (−)." },
+  pendulum: { kind: "pendulum", cap: "A pendulum on a rigid rod. θ is the angle from straight down; the dashed circle is the path of the bob." },
+  doublewell: { kind: "ammonia", cap: "An ammonia molecule (NH₃). The N atom can sit on either side of the plane of the three H atoms, and can flip through it. x is the N atom's distance from that plane." },
+  cubic: { kind: "track", cap: "A ball on a track shaped like the graph (U = mgh, so height ∝ U): a valley, a hilltop, then a long drop." },
+  lj: { kind: "atoms", cap: "Two atoms in a molecule. r is the distance between their centers, in units of σ (one atom diameter)." },
+  orbit: { kind: "orbit", cap: "A planet orbiting a star. The U_eff graph tracks only its distance r from the star; the angle keeps advancing." },
+  neutral: { kind: "track", cap: "A ball on a flat floor between two ramps (U = mgh, so height ∝ U)." },
+  custom: { kind: "track", cap: "A ball on a track shaped like your U(x) (U = mgh, so height ∝ U)." }
+};
+function seg(ctx, x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
+function ball(ctx, x, y, r, fill, label) {
+  const g = ctx.createRadialGradient(x - r / 3, y - r / 3, r / 5, x, y, r);
+  g.addColorStop(0, "#ffffff"); g.addColorStop(0.25, fill); g.addColorStop(1, fill);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = 1; ctx.stroke();
+  if (label) { ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = "bold " + Math.round(r * 0.9) + "px system-ui, sans-serif"; ctx.fillText(label, x, y + 1); ctx.font = "13px system-ui, sans-serif"; }
+}
+function note(ctx, text, x, y, color, align) { ctx.fillStyle = color || "#5b6475"; ctx.textAlign = align || "center"; ctx.textBaseline = "middle"; ctx.fillText(text, x, y); }
+
+function physSpring(ctx, w, h, X, fLen, showF) {
+  const floor = h - 34, bw = 56, bh = 46, wallX = X(S.xr[0]) - 34;
+  ctx.fillStyle = "#e6e8ee"; ctx.fillRect(0, floor, w, h - floor);
+  ctx.strokeStyle = "#9aa3b2"; ctx.lineWidth = 2; seg(ctx, 0, floor, w, floor);
+  ctx.fillStyle = "#c4cad5"; ctx.fillRect(wallX - 14, floor - 120, 14, 120);
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = "#1f9d55"; ctx.lineWidth = 1.5; seg(ctx, X(0), floor - bh - 36, X(0), floor + 10); ctx.setLineDash([]);
+  note(ctx, "x = 0 (spring relaxed)", X(0), floor + 20, "#1f9d55");
+  const bx = X(S.x), y = floor - bh / 2, xa = wallX + 8, xb = bx - bw / 2 - 8, n = 16;
+  ctx.strokeStyle = "#555"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(wallX, y); ctx.lineTo(xa, y);
+  for (let i = 1; i < n; i++) ctx.lineTo(xa + (xb - xa) * i / n, y + (i % 2 ? -13 : 13));
+  ctx.lineTo(xb, y); ctx.lineTo(bx - bw / 2, y); ctx.stroke();
+  ctx.fillStyle = "#2f6fde"; ctx.fillRect(bx - bw / 2, floor - bh, bw, bh);
+  ctx.strokeStyle = "#1d4fa8"; ctx.strokeRect(bx - bw / 2, floor - bh, bw, bh);
+  note(ctx, "m", bx, floor - bh / 2, "#fff");
+  if (showF) arrow(ctx, bx, floor - bh - 14, bx + fLen, floor - bh - 14, "#d64545");
+}
+function physPend(ctx, w, h, X, fLen, showF) {
+  const cx = w / 2, cy = h / 2, L = Math.min(h / 2 - 22, 130), th = S.x;
+  ctx.setLineDash([3, 5]); ctx.strokeStyle = "#c4cad5"; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(cx, cy, L, 0, 7); ctx.stroke();
+  ctx.strokeStyle = "#9aa3b2"; seg(ctx, cx, cy, cx, cy + L + 10); ctx.setLineDash([]);
+  // stand
+  ctx.fillStyle = "#c4cad5"; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx - 60, h); ctx.lineTo(cx - 48, h); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 60, h); ctx.lineTo(cx + 48, h); ctx.closePath(); ctx.fill();
+  if (S.escaped) return;
+  const bx = cx + L * Math.sin(th), by = cy + L * Math.cos(th);
+  ctx.strokeStyle = "#e07b00"; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.arc(cx, cy, 32, Math.PI / 2, Math.PI / 2 - th, th > 0); ctx.stroke();
+  note(ctx, "θ", cx + 44 * Math.sin(th / 2), cy + 44 * Math.cos(th / 2), "#e07b00");
+  ctx.strokeStyle = "#555"; ctx.lineWidth = 4; seg(ctx, cx, cy, bx, by);
+  ctx.fillStyle = "#1d2433"; ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 7); ctx.fill();
+  ball(ctx, bx, by, 15, "#2f6fde", "m");
+  if (showF) arrow(ctx, bx, by, bx + fLen * Math.cos(th), by - fLen * Math.sin(th), "#d64545");
+  note(ctx, "top (θ = ±π)", cx, cy - L - 12);
+}
+function physAmmonia(ctx, w, h, X, fLen, showF) {
+  const cy = h / 2 + 4, cx0 = X(0);
+  ctx.fillStyle = "rgba(47,111,222,0.07)"; ctx.strokeStyle = "#9aa3b2"; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.ellipse(cx0, cy, 22, 84, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+  note(ctx, "plane of the H atoms", cx0, h - 10);
+  const Hs = [[cx0 + 10, cy - 60], [cx0 - 12, cy + 8], [cx0 + 8, cy + 62]];
+  const nx = X(S.x);
+  ctx.strokeStyle = "#8a93a3"; ctx.lineWidth = 5;
+  for (const [hx, hy] of Hs) seg(ctx, nx, cy, hx, hy);
+  for (const [hx, hy] of Hs) ball(ctx, hx, hy, 13, "#9aa3b2", "H");
+  ball(ctx, nx, cy, 22, "#2f6fde", "N");
+  if (showF) arrow(ctx, nx, cy - 36, nx + fLen, cy - 36, "#d64545");
+}
+function physTrack(ctx, w, h, X, fLen, showF) {
+  const top = 34, bot = h - 16;
+  const ty = u => bot - (u - S.yr[0]) / (S.yr[1] - S.yr[0]) * (bot - top);
+  const N = 400, pts = [];
+  for (let i = 0; i <= N; i++) { const x = S.xr[0] + (S.xr[1] - S.xr[0]) * i / N, u = S.U(x); if (isFinite(u)) pts.push([X(x), Math.max(-500, Math.min(h + 500, ty(u)))]); }
+  const g = ctx.createLinearGradient(0, top, 0, h); g.addColorStop(0, "#e4d3b8"); g.addColorStop(1, "#c8ad87");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(pts[0][0], h + 10);
+  for (const [px, py] of pts) ctx.lineTo(px, py);
+  ctx.lineTo(pts[pts.length - 1][0], h + 10); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "#7a5c3a"; ctx.lineWidth = 3; ctx.beginPath();
+  pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+  if (S.escaped) { note(ctx, "The ball rolled off the track.", w / 2, 18, "#d64545"); return; }
+  const e = 1e-3 * (S.xr[1] - S.xr[0]), x = S.x;
+  const sl = (ty(S.U(x + e)) - ty(S.U(x - e))) / (X(x + e) - X(x - e)), nl = Math.hypot(sl, 1), R = 13;
+  const bx = X(x) + sl / nl * R, by = ty(S.U(x)) - R / nl;
+  ball(ctx, bx, by, R, "#1d2433");
+  if (showF) arrow(ctx, bx, by - R - 14, bx + fLen, by - R - 14, "#d64545");
+}
+function physAtoms(ctx, w, h, X, fLen, showF) {
+  const scale = Math.min((w - 150) / S.xr[1], 110), rad = scale / 2, ax = 30 + rad, cy = h / 2 - 8;
+  ball(ctx, ax, cy, rad, "#7a8aa8", "A");
+  if (S.escaped) { note(ctx, "The atoms flew apart: the bond is broken.", w / 2, 18, "#d64545"); return; }
+  const bx = ax + S.x * scale;
+  ball(ctx, bx, cy, rad, "#2f6fde", "B");
+  const yy = cy + rad + 16;
+  ctx.strokeStyle = "#1d2433"; ctx.lineWidth = 1.5; seg(ctx, ax, yy, bx, yy); seg(ctx, ax, yy - 6, ax, yy + 6); seg(ctx, bx, yy - 6, bx, yy + 6);
+  note(ctx, "r = " + fmt(S.x) + " σ", (ax + bx) / 2, yy + 14, "#1d2433");
+  if (showF) arrow(ctx, bx, cy - rad - 14, bx + fLen, cy - rad - 14, "#d64545");
+}
+function physOrbit(ctx, w, h, X, fLen, showF) {
+  const cx = w / 2, cy = h / 2;
+  let rmax = 1.5; for (const [r] of S.trail) rmax = Math.max(rmax, r);
+  const sc = (Math.min(w, h) / 2 - 16) / rmax;
+  const P = (r, t) => [cx + r * sc * Math.cos(t), cy - r * sc * Math.sin(t)];
+  ctx.strokeStyle = "#b9c6e6"; ctx.lineWidth = 1.5; ctx.beginPath();
+  S.trail.forEach(([r, t], i) => { const [px, py] = P(r, t); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke();
+  const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 24); g.addColorStop(0, "#fff7c2"); g.addColorStop(0.5, "#ffc93c"); g.addColorStop(1, "rgba(255,201,60,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, 24, 0, 7); ctx.fill();
+  if (S.escaped) { note(ctx, "The planet escaped (E ≥ 0 lets r grow without limit).", w / 2, 16, "#d64545"); return; }
+  const [px, py] = P(S.x, S.th);
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = "#7a4fd1"; ctx.lineWidth = 1.5; seg(ctx, cx, cy, px, py); ctx.setLineDash([]);
+  note(ctx, "r", (cx + px) / 2 + 8, (cy + py) / 2 - 8, "#7a4fd1");
+  ball(ctx, px, py, 9, "#2f6fde");
+  if (showF) { const ux = (px - cx) / (S.x * sc), uy = (py - cy) / (S.x * sc); arrow(ctx, px, py, px + ux * fLen, py + uy * fLen, "#d64545"); }
+}
+function drawPhys() {
+  const on = $("showPhys").checked;
+  $("physCard").style.display = on ? "" : "none";
+  if (!on) return;
+  const P = PHYS[S.sc.id];
+  $("physCap").textContent = P.cap;
+  const { ctx, w, h } = setupCanvas($("pCanvas"));
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = "13px system-ui, sans-serif";
+  const X = x => 48 + (x - S.xr[0]) / (S.xr[1] - S.xr[0]) * (w - 60);
+  const F = S.escaped ? 0 : -dU(S.x);
+  const fLen = Math.max(-110, Math.min(110, F * 0.12 * (w - 60) / Math.max(1e-9, S.fScale)));
+  const showF = $("showForce").checked && !S.escaped;
+  ({ spring: physSpring, pendulum: physPend, ammonia: physAmmonia, track: physTrack, atoms: physAtoms, orbit: physOrbit })[P.kind](ctx, w, h, X, fLen, showF);
+}
+
+function drawAll() { drawPhys(); drawU(); drawF(); drawT(); drawE(); }
 
 // ---------- Physics (RK4) ----------
 function accel(x, v) { return (-dU(x) - S.b * v) / S.m; }
@@ -524,6 +662,8 @@ function step(dt) {
   const k4x = v + k3v * dt, k4v = accel(x + k3x * dt, v + k3v * dt);
   S.x += (k1x + 2 * k2x + 2 * k3x + k4x) * dt / 6;
   S.v += (k1v + 2 * k2v + 2 * k3v + k4v) * dt / 6;
+  // orbit: angular speed from L, with L^2/(2m) = 1 in U_eff
+  if (S.sc.id === "orbit") S.th += Math.sqrt(2 / S.m) / (x * x) * dt;
   S.t += dt;
 }
 let lastT = null;
@@ -542,6 +682,7 @@ function loop(ts) {
     }
     S.hist.push([S.t, S.x]);
     if (S.hist.length > 4000) S.hist.shift();
+    if (S.sc.id === "orbit" && !S.escaped) { S.trail.push([S.x, S.th]); if (S.trail.length > 3000) S.trail.shift(); }
   }
   lastT = ts;
   drawAll();
@@ -556,6 +697,7 @@ function vScale() { return Math.sqrt(2 * (S.yr[1] - S.yr[0]) / S.m); }
 function place(x, v = 0) {
   S.x = Math.max(S.xr[0], Math.min(S.xr[1], x)); S.v = v;
   S.t = 0; S.hist = [[0, S.x]]; S.escaped = false; setStatus("");
+  S.th = 0; S.trail = [[S.x, 0]];
 }
 
 function updateLabels() {
