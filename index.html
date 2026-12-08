@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Potential Energy &amp; Equilibrium Explorer</title>
+<meta name="claude:search" content="An interactive physics simulation of a particle moving on a potential energy U(x) graph. Students pick scenarios such as a spring, pendulum, double well, molecule, or orbit, place the particle, release or nudge it, and watch stable, unstable and neutral equilibrium points along with force, position-time and energy graphs. A classroom PhET-style energy-graph explorer.">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2433; --muted: #5b6475; --line: #d9dde5;
+    --accent: #2f6fde; --stable: #1f9d55; --unstable: #d64545; --neutral: #c48a12;
+    --energy: #7a4fd1; --forbidden: rgba(80, 90, 110, 0.13);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  header { padding: 14px 20px 8px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  .wrap { display: grid; grid-template-columns: 320px 1fr; gap: 14px; padding: 8px 20px 20px; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .side { display: flex; flex-direction: column; gap: 12px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 3px; }
+  select, input[type=text] { width: 100%; padding: 7px 8px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  button { font: inherit; font-size: 14px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .val { float: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .checks label { display: flex; align-items: center; gap: 6px; color: var(--ink); margin: 4px 0; }
+  .desc { font-size: 14px; }
+  .desc ol { padding-left: 20px; margin: 6px 0 0; }
+  .desc li { margin-bottom: 4px; }
+  .main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .plots2 { display: grid; grid-template-columns: 1fr 1fr 170px; gap: 12px; }
+  @media (max-width: 1100px) { .plots2 { grid-template-columns: 1fr; } }
+  canvas { width: 100%; display: block; touch-action: none; }
+  #uCanvas { height: 400px; cursor: crosshair; }
+  .small canvas { height: 210px; }
+  .plot-title { font-size: 13px; color: var(--muted); margin: 0 0 4px; display: flex; justify-content: space-between; }
+  #eqList button { display: block; width: 100%; text-align: left; margin-top: 5px; font-size: 13px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .status { font-size: 14px; min-height: 1.4em; }
+  .status.warn { color: var(--unstable); font-weight: 600; }
+  .readout { font-variant-numeric: tabular-nums; font-size: 13px; display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; margin-top: 6px; }
+  .legend { font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .err { color: var(--unstable); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Potential Energy &amp; Equilibrium Explorer</h1>
+  <p>Read the motion from a U(x) graph. Find equilibria, decide whether each one is stable, unstable, or neutral, then test your prediction.</p>
+</header>
+
+<div class="wrap">
+  <aside class="side">
+    <div class="card">
+      <label for="scenario">Scenario</label>
+      <select id="scenario"></select>
+      <div id="customBox" style="display:none">
+        <label for="customExpr">U(x) =</label>
+        <input type="text" id="customExpr" value="x^4 - 2*x^3 - x^2 + 2*x" spellcheck="false">
+        <div class="hint">Use x, + − * / ^, parentheses, sin cos tan exp log sqrt abs min max, pi, e.</div>
+        <div class="row">
+          <input type="text" id="cxmin" value="-2" style="width:60px" title="x min">
+          <input type="text" id="cxmax" value="3" style="width:60px" title="x max">
+          <button id="applyCustom">Plot</button>
+        </div>
+        <div class="err" id="customErr"></div>
+      </div>
+      <div class="desc" id="desc"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-top:0">
+        <button class="primary" id="playBtn">▶ Release</button>
+        <button id="nudgeL" title="Give a small push to the left">◀ Nudge</button>
+        <button id="nudgeR" title="Give a small push to the right">Nudge ▶</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+      <label>Starting speed v₀ (to the right is +) <span class="val" id="v0Val"></span></label>
+      <input type="range" id="v0" min="-1" max="1" step="0.01" value="0">
+      <label>Mass m <span class="val" id="mVal"></span></label>
+      <input type="range" id="mass" min="0.25" max="4" step="0.05" value="1">
+      <label>Friction / damping b <span class="val" id="bVal"></span></label>
+      <input type="range" id="damp" min="0" max="1" step="0.01" value="0">
+      <label>Playback speed <span class="val" id="spVal"></span></label>
+      <input type="range" id="speed" min="0.1" max="3" step="0.05" value="1">
+      <div class="hint">Click or drag on the U(x) graph to place the particle at rest. Then press Release.</div>
+    </div>
+
+    <div class="card checks">
+      <label><input type="checkbox" id="showEq" checked> Mark equilibrium points</label>
+      <label><input type="checkbox" id="showForbidden" checked> Shade regions where U &gt; E</label>
+      <label><input type="checkbox" id="showTangent"> Show the slope (tangent line)</label>
+      <label><input type="checkbox" id="showForce" checked> Show the force arrow F = −dU/dx</label>
+      <label><input type="checkbox" id="showPrediction"> Prediction mode (hide equilibrium labels)</label>
+    </div>
+
+    <div class="card">
+      <div class="plot-title"><span>Equilibrium points (click one to place the particle there)</span></div>
+      <div id="eqList"></div>
+    </div>
+  </aside>
+
+  <section class="main">
+    <div class="card">
+      <div class="plot-title"><span id="uTitle">U(x)</span><span class="status" id="status"></span></div>
+      <canvas id="uCanvas"></canvas>
+      <div class="legend" style="margin-top:6px">
+        <span><span class="dot" style="background:var(--stable)"></span>stable</span>
+        <span><span class="dot" style="border:2px solid var(--unstable);background:#fff"></span>unstable</span>
+        <span><span class="dot" style="background:var(--neutral)"></span>neutral</span>
+        <span><span class="dot" style="background:var(--energy)"></span>total energy E</span>
+        <span>gray = not allowed (KE would be negative)</span>
+      </div>
+    </div>
+    <div class="plots2">
+      <div class="card small">
+        <div class="plot-title"><span>Force F(x) = −dU/dx</span></div>
+        <canvas id="fCanvas"></canvas>
+      </div>
+      <div class="card small">
+        <div class="plot-title"><span>Position x vs time t</span></div>
+        <canvas id="tCanvas"></canvas>
+      </div>
+      <div class="card small">
+        <div class="plot-title"><span>Energy</span></div>
+        <canvas id="eCanvas"></canvas>
+        <div class="readout" id="readout"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+"use strict";
+
+// ---------- Scenarios ----------
+const SCENARIOS = [
+  {
+    id: "spring", name: "Mass on a spring",
+    U: x => 0.5 * 2 * x * x, expr: "U = ½kx²  (k = 2)",
+    xr: [-3, 3], yr: [-1, 9], x0: 2, xLabel: "x (m)", uLabel: "U (J)",
+    text: `<p>A block on a horizontal spring. U = ½kx².</p><ol>
+      <li>Where is the equilibrium point, and what kind is it? How can you tell from the <i>shape</i> of the graph?</li>
+      <li>Drag the particle to x = 2 m and release it. Where are the turning points? Why there?</li>
+      <li>Change the mass. Do the turning points move? Does the period change?</li></ol>`
+  },
+  {
+    id: "pendulum", name: "Pendulum (U vs angle θ)",
+    U: x => 1 * 9.8 * 1 * (1 - Math.cos(x)), expr: "U = mgL(1 − cos θ)",
+    xr: [-2 * Math.PI, 2 * Math.PI], yr: [-2, 24], x0: 1.2, xLabel: "θ (rad)", uLabel: "U (J)",
+    text: `<p>A pendulum on a rigid rod (it can swing all the way over the top). The horizontal axis is the angle θ.</p><ol>
+      <li>Find θ = 0 and θ = ±π on the graph. Which is stable and which is unstable? What does each look like physically?</li>
+      <li>Place the particle exactly at θ = π and nudge it. Then do the same at θ = 0. Compare.</li>
+      <li>What minimum starting speed at θ = 0 lets the pendulum go over the top?</li></ol>`
+  },
+  {
+    id: "doublewell", name: "Double well",
+    U: x => x ** 4 - 4 * x * x, expr: "U = x⁴ − 4x²",
+    xr: [-2.6, 2.6], yr: [-5, 8], x0: 2.2, xLabel: "x (m)", uLabel: "U (J)",
+    text: `<p>Two valleys separated by a hill. Models like this describe molecules that can switch between two shapes.</p><ol>
+      <li>Identify all three equilibrium points and classify each one.</li>
+      <li>Release from x = 1.2 m. Is the particle trapped in one well? What energy does it need to reach the other well?</li>
+      <li>Release from high up and add a little damping. Predict which well it ends in, then test it.</li></ol>`
+  },
+  {
+    id: "cubic", name: "Hill and valley (cubic)",
+    U: x => x ** 3 - 3 * x, expr: "U = x³ − 3x",
+    xr: [-2.6, 2.6], yr: [-4, 5], x0: 1.5, xLabel: "x (m)", uLabel: "U (J)",
+    text: `<p>One valley and one hill. Off the left edge, U keeps dropping.</p><ol>
+      <li>At x = −1 and x = +1, what is the force? What is d²U/dx² at each point?</li>
+      <li>What is the largest total energy the particle can have and stay trapped in the valley?</li>
+      <li>Release from rest at x = 2.1 m. Explain what happens using the graph.</li></ol>`
+  },
+  {
+    id: "lj", name: "Diatomic molecule (Lennard-Jones)",
+    U: r => 4 * (Math.pow(1 / r, 12) - Math.pow(1 / r, 6)), expr: "U = 4ε[(σ/r)¹² − (σ/r)⁶]",
+    xr: [0.85, 3.2], yr: [-1.4, 1.6], x0: 1.4, xLabel: "r (separation)", uLabel: "U (ε)",
+    text: `<p>The potential energy of two atoms as a function of the distance r between them.</p><ol>
+      <li>Where is the stable separation (the bond length)? Is the force attractive or repulsive at smaller r? At larger r?</li>
+      <li>Is there an unstable equilibrium? (Hint: what happens as r → ∞?)</li>
+      <li>Give the particle a starting speed. What total energy breaks the bond?</li></ol>`
+  },
+  {
+    id: "orbit", name: "Orbit: effective potential",
+    U: r => -2 / r + 1 / (r * r), expr: "U_eff = −GMm/r + L²/(2mr²)",
+    xr: [0.3, 8], yr: [-1.4, 1.2], x0: 0.7, xLabel: "r (distance from star)", uLabel: "U_eff",
+    text: `<p>Radial motion of a planet. The angular-momentum term acts like a repulsive "centrifugal barrier."</p><ol>
+      <li>The minimum is a <i>circular</i> orbit. Why does r stay constant there?</li>
+      <li>Release from r = 0.7. The radius oscillates between two values. What kind of orbit is this?</li>
+      <li>What happens when E ≥ 0?</li></ol>`
+  },
+  {
+    id: "neutral", name: "Flat region (neutral)",
+    U: x => Math.pow(Math.max(0, Math.abs(x) - 1), 2) * 3, expr: "U = 0 for |x| ≤ 1, rising walls outside",
+    xr: [-2.5, 2.5], yr: [-0.5, 6], x0: 0, xLabel: "x (m)", uLabel: "U (J)",
+    text: `<p>A ball on a flat floor between two ramps.</p><ol>
+      <li>Place the particle anywhere with |x| &lt; 1 and nudge it. Does it come back? Does it run away?</li>
+      <li>This is <b>neutral</b> equilibrium. What are dU/dx and d²U/dx² here?</li>
+      <li>Describe the x vs t graph when the particle bounces between the walls.</li></ol>`
+  },
+  {
+    id: "custom", name: "Custom U(x)…",
+    U: null, expr: "", xr: [-2, 3], yr: [-3, 5], x0: 0, xLabel: "x", uLabel: "U",
+    text: `<p>Type your own potential energy function. Try making a graph with a given number of stable and unstable points.</p>`
+  }
+];
+
+// ---------- Custom expression parser (whitelist) ----------
+const FN_OK = ["sin","cos","tan","exp","log","sqrt","abs","min","max","asin","acos","atan","sinh","cosh","tanh","pow"];
+function compileExpr(src) {
+  if (!/^[0-9a-zA-Z_+\-*/^().,\s]*$/.test(src)) throw new Error("Only numbers, x, operators and functions are allowed.");
+  const js = src.replace(/\^/g, "**").replace(/[a-zA-Z_]+/g, id => {
+    if (id === "x") return "x";
+    if (id === "pi" || id === "PI") return "Math.PI";
+    if (id === "e") return "Math.E";
+    if (FN_OK.includes(id)) return "Math." + id;
+    throw new Error(`Unknown name "${id}".`);
+  });
+  const f = new Function("x", '"use strict"; return (' + js + ");");
+  const t = f(0.123);
+  if (typeof t !== "number") throw new Error("Expression must give a number.");
+  return f;
+}
+
+// ---------- State ----------
+const S = {
+  sc: null, U: null, xr: [0, 1], yr: [0, 1],
+  x: 0, v: 0, t: 0, m: 1, b: 0, speed: 1,
+  running: false, escaped: false, hist: [], eqs: [], dragging: false
+};
+const $ = id => document.getElementById(id);
+
+function dU(x) {
+  const h = 1e-5 * (S.xr[1] - S.xr[0]);
+  return (S.U(x + h) - S.U(x - h)) / (2 * h);
+}
+function d2U(x) {
+  const h = 1e-3 * (S.xr[1] - S.xr[0]);
+  return (S.U(x + h) - 2 * S.U(x) + S.U(x - h)) / (h * h);
+}
+const energy = () => 0.5 * S.m * S.v * S.v + S.U(S.x);
+
+// ---------- Equilibrium finder ----------
+function findEquilibria() {
+  const [a, b] = S.xr, N = 3000, dx = (b - a) / N;
+  const ys = S.yr[1] - S.yr[0];
+  const flatTol = 2e-3 * ys / (b - a);
+  const out = [];
+  // neutral (flat) regions
+  let runStart = null;
+  for (let i = 0; i <= N; i++) {
+    const x = a + i * dx;
+    const flat = Math.abs(dU(x)) < flatTol && Math.abs(d2U(x)) < flatTol * 4 / (b - a) * 10;
+    if (flat && runStart === null) runStart = x;
+    if ((!flat || i === N) && runStart !== null) {
+      const end = flat ? x : x - dx;
+      if (end - runStart > 0.04 * (b - a)) out.push({ type: "neutral", x: runStart, x2: end });
+      runStart = null;
+    }
+  }
+  const inNeutral = x => out.some(o => o.type === "neutral" && x >= o.x - 2 * dx && x <= o.x2 + 2 * dx);
+  // sign changes of dU/dx
+  let px = a, pd = dU(a);
+  for (let i = 1; i <= N; i++) {
+    const x = a + i * dx, d = dU(x);
+    if (isFinite(d) && isFinite(pd) && (pd === 0 || pd * d < 0)) {
+      let lo = px, hi = x;
+      for (let k = 0; k < 60; k++) {
+        const mid = (lo + hi) / 2;
+        if (dU(lo) * dU(mid) <= 0) hi = mid; else lo = mid;
+      }
+      const xe = (lo + hi) / 2;
+      const nearEdge = xe - a < 2 * dx || b - xe < 2 * dx;
+      if (!nearEdge && !inNeutral(xe) && !out.some(o => Math.abs(o.x - xe) < 3 * dx)) {
+        const c = d2U(xe), dl = dU(xe - 2 * dx), dr = dU(xe + 2 * dx);
+        // slope goes from negative to positive across a minimum (stable), positive to negative across a maximum (unstable)
+        const type = dl < 0 && dr > 0 ? "stable" : dl > 0 && dr < 0 ? "unstable" : "neutral";
+        if (type !== "neutral") out.push({ type, x: xe, curv: c });
+      }
+    }
+    px = x; pd = d;
+  }
+  out.sort((p, q) => p.x - q.x);
+  return out;
+}
+
+// ---------- Canvas helpers ----------
+function setupCanvas(c) {
+  const dpr = window.devicePixelRatio || 1;
+  const r = c.getBoundingClientRect();
+  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w: r.width, h: r.height };
+}
+function niceStep(range, target) {
+  const raw = range / target, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / p;
+  return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * p;
+}
+function fmt(v) {
+  if (Math.abs(v) < 1e-9) return "0";
+  const a = Math.abs(v);
+  return a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : a >= 1 ? v.toFixed(2) : v.toFixed(3);
+}
+function makeFrame(c, xr, yr, opts = {}) {
+  const { ctx, w, h } = setupCanvas(c);
+  const pad = { l: 48, r: 12, t: 10, b: 34 };
+  const X = x => pad.l + (x - xr[0]) / (xr[1] - xr[0]) * (w - pad.l - pad.r);
+  const Y = y => pad.t + (yr[1] - y) / (yr[1] - yr[0]) * (h - pad.t - pad.b);
+  const invX = px => xr[0] + (px - pad.l) / (w - pad.l - pad.r) * (xr[1] - xr[0]);
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = "12px system-ui, sans-serif";
+  // grid
+  ctx.strokeStyle = "#eef0f4"; ctx.fillStyle = "#5b6475"; ctx.lineWidth = 1;
+  const sx = opts.xStep || niceStep(xr[1] - xr[0], w / 80), sy = niceStep(yr[1] - yr[0], h / 45);
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (let x = Math.ceil(xr[0] / sx) * sx; x <= xr[1] + 1e-9; x += sx) {
+    ctx.beginPath(); ctx.moveTo(X(x), pad.t); ctx.lineTo(X(x), h - pad.b); ctx.stroke();
+    ctx.fillText(opts.xFmt ? opts.xFmt(x) : fmt(x), X(x), h - pad.b + 4);
+  }
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (let y = Math.ceil(yr[0] / sy) * sy; y <= yr[1] + 1e-9; y += sy) {
+    ctx.beginPath(); ctx.moveTo(pad.l, Y(y)); ctx.lineTo(w - pad.r, Y(y)); ctx.stroke();
+    ctx.fillText(fmt(y), pad.l - 5, Y(y));
+  }
+  // axes (zero lines)
+  ctx.strokeStyle = "#9aa3b2"; ctx.lineWidth = 1.2;
+  if (yr[0] < 0 && yr[1] > 0) { ctx.beginPath(); ctx.moveTo(pad.l, Y(0)); ctx.lineTo(w - pad.r, Y(0)); ctx.stroke(); }
+  if (xr[0] < 0 && xr[1] > 0) { ctx.beginPath(); ctx.moveTo(X(0), pad.t); ctx.lineTo(X(0), h - pad.b); ctx.stroke(); }
+  ctx.strokeStyle = "#c4cad5"; ctx.strokeRect(pad.l, pad.t, w - pad.l - pad.r, h - pad.t - pad.b);
+  // labels
+  ctx.fillStyle = "#1d2433"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+  if (opts.xLabel) ctx.fillText(opts.xLabel, pad.l + (w - pad.l - pad.r) / 2, h - 1);
+  if (opts.yLabel) {
+    ctx.save(); ctx.translate(11, pad.t + (h - pad.t - pad.b) / 2); ctx.rotate(-Math.PI / 2);
+    ctx.textBaseline = "middle"; ctx.fillText(opts.yLabel, 0, 0); ctx.restore();
+  }
+  return { ctx, w, h, X, Y, invX, pad };
+}
+function clipTo(F) {
+  F.ctx.save(); F.ctx.beginPath();
+  F.ctx.rect(F.pad.l, F.pad.t, F.w - F.pad.l - F.pad.r, F.h - F.pad.t - F.pad.b); F.ctx.clip();
+}
+function plotFn(F, f, xr, color, width) {
+  const { ctx, X, Y } = F; const N = 800;
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+  let pen = false;
+  for (let i = 0; i <= N; i++) {
+    const x = xr[0] + (xr[1] - xr[0]) * i / N, y = f(x);
+    if (!isFinite(y)) { pen = false; continue; }
+    const py = Math.max(-1e4, Math.min(1e4, Y(y)));
+    pen ? ctx.lineTo(X(x), py) : ctx.moveTo(X(x), py); pen = true;
+  }
+  ctx.stroke();
+}
+function arrow(ctx, x1, y1, x2, y2, color) {
+  const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1);
+  if (L < 3) return;
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 8 * Math.cos(a), y2 - 8 * Math.sin(a)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - 11 * Math.cos(a - 0.45), y2 - 11 * Math.sin(a - 0.45));
+  ctx.lineTo(x2 - 11 * Math.cos(a + 0.45), y2 - 11 * Math.sin(a + 0.45));
+  ctx.closePath(); ctx.fill();
+}
+const COLORS = { stable: "#1f9d55", unstable: "#d64545", neutral: "#c48a12" };
+const piFmt = x => { const k = Math.round(x / Math.PI * 2) / 2; return k === 0 ? "0" : (k === 1 ? "π" : k === -1 ? "−π" : (Number.isInteger(k) ? k : k.toFixed(1)) + "π"); };
+
+// ---------- Drawing ----------
+function drawU() {
+  const sc = S.sc, isPend = sc.id === "pendulum";
+  const F = makeFrame($("uCanvas"), S.xr, S.yr, {
+    xLabel: sc.xLabel, yLabel: sc.uLabel,
+    xStep: isPend ? Math.PI / 2 : undefined, xFmt: isPend ? piFmt : undefined
+  });
+  const { ctx, X, Y, w, h, pad } = F;
+  clipTo(F);
+  const E = energy();
+  // forbidden regions
+  if ($("showForbidden").checked && !S.escaped) {
+    ctx.fillStyle = "rgba(80,90,110,0.13)";
+    const N = 600; let start = null;
+    for (let i = 0; i <= N; i++) {
+      const x = S.xr[0] + (S.xr[1] - S.xr[0]) * i / N;
+      const forb = S.U(x) > E + 1e-9;
+      if (forb && start === null) start = x;
+      if ((!forb || i === N) && start !== null) {
+        ctx.fillRect(X(start), pad.t, X(x) - X(start), h - pad.t - pad.b); start = null;
+      }
+    }
+  }
+  plotFn(F, S.U, S.xr, "#2f6fde", 2.6);
+  // energy line
+  if (!S.escaped) {
+    ctx.setLineDash([7, 5]); ctx.strokeStyle = "#7a4fd1"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(pad.l, Y(E)); ctx.lineTo(w - pad.r, Y(E)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#7a4fd1"; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+    ctx.fillText("E = " + fmt(E), w - pad.r - 4, Y(E) - 3);
+    // turning points
+    const N = 1500; let prev = S.U(S.xr[0]) - E;
+    for (let i = 1; i <= N; i++) {
+      const x = S.xr[0] + (S.xr[1] - S.xr[0]) * i / N, cur = S.U(x) - E;
+      if (prev * cur < 0) {
+        ctx.strokeStyle = "#7a4fd1"; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+        ctx.beginPath(); ctx.moveTo(X(x), Y(E)); ctx.lineTo(X(x), h - pad.b); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = "#7a4fd1"; ctx.beginPath(); ctx.arc(X(x), Y(E), 4, 0, 7); ctx.fill();
+      }
+      prev = cur;
+    }
+  }
+  // equilibria
+  if ($("showEq").checked) {
+    const hideLabels = $("showPrediction").checked;
+    for (const q of S.eqs) {
+      const col = hideLabels ? "#555" : COLORS[q.type];
+      if (q.type === "neutral") {
+        ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.globalAlpha = 0.5;
+        ctx.beginPath(); ctx.moveTo(X(q.x), Y(S.U(q.x))); ctx.lineTo(X(q.x2), Y(S.U(q.x2))); ctx.stroke();
+        ctx.globalAlpha = 1;
+        if (!hideLabels) { ctx.fillStyle = col; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("neutral", X((q.x + q.x2) / 2), Y(S.U(q.x)) - 8); }
+        continue;
+      }
+      const px = X(q.x), py = Y(S.U(q.x));
+      ctx.lineWidth = 2.5; ctx.strokeStyle = col; ctx.fillStyle = q.type === "stable" || hideLabels ? col : "#fff";
+      ctx.beginPath(); ctx.arc(px, py, 6.5, 0, 7); ctx.fill(); ctx.stroke();
+      if (!hideLabels) {
+        ctx.fillStyle = col; ctx.textAlign = "center";
+        ctx.textBaseline = q.type === "stable" ? "top" : "bottom";
+        ctx.fillText(q.type, px, q.type === "stable" ? py + 10 : py - 10);
+      }
+    }
+  }
+  // particle
+  if (!S.escaped) {
+    const px = X(S.x), py = Y(S.U(S.x)), slope = dU(S.x);
+    if ($("showTangent").checked) {
+      const L = 0.12 * (S.xr[1] - S.xr[0]);
+      ctx.strokeStyle = "#e07b00"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(X(S.x - L), Y(S.U(S.x) - slope * L)); ctx.lineTo(X(S.x + L), Y(S.U(S.x) + slope * L)); ctx.stroke();
+      ctx.fillStyle = "#e07b00"; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+      ctx.fillText("slope dU/dx = " + fmt(slope), X(S.x + L) + 4, Y(S.U(S.x) + slope * L));
+    }
+    if ($("showForce").checked) {
+      const Fx = -slope, scale = 0.12 * (w - pad.l - pad.r) / Math.max(1e-9, S.fScale);
+      const len = Math.max(-140, Math.min(140, Fx * scale));
+      arrow(ctx, px, py - 22, px + len, py - 22, "#d64545");
+      if (Math.abs(len) > 3) { ctx.fillStyle = "#d64545"; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("F", px + len / 2, py - 27); }
+    }
+    ctx.fillStyle = "#1d2433"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(px, py, 9, 0, 7); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawF() {
+  const sc = S.sc, isPend = sc.id === "pendulum";
+  const fr = S.fScale * 1.15;
+  const F = makeFrame($("fCanvas"), S.xr, [-fr, fr], {
+    xLabel: sc.xLabel, yLabel: "F",
+    xStep: isPend ? Math.PI : undefined, xFmt: isPend ? piFmt : undefined
+  });
+  clipTo(F);
+  plotFn(F, x => -dU(x), S.xr, "#d64545", 2.2);
+  const { ctx, X, Y } = F;
+  if ($("showEq").checked && !$("showPrediction").checked) {
+    for (const q of S.eqs) {
+      if (q.type === "neutral") continue;
+      ctx.fillStyle = COLORS[q.type]; ctx.beginPath(); ctx.arc(X(q.x), Y(0), 5, 0, 7); ctx.fill();
+    }
+  }
+  if (!S.escaped) { ctx.fillStyle = "#1d2433"; ctx.beginPath(); ctx.arc(X(S.x), Y(-dU(S.x)), 5, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+function drawT() {
+  const span = S.tSpan, t1 = Math.max(span, S.t), t0 = t1 - span;
+  const F = makeFrame($("tCanvas"), [t0, t1], S.xr, { xLabel: "t (s)", yLabel: S.sc.xLabel.split(" ")[0] });
+  clipTo(F);
+  const { ctx, X, Y } = F;
+  ctx.strokeStyle = "#2f6fde"; ctx.lineWidth = 2; ctx.beginPath();
+  let pen = false;
+  for (const [t, x] of S.hist) { if (t < t0) continue; pen ? ctx.lineTo(X(t), Y(x)) : ctx.moveTo(X(t), Y(x)); pen = true; }
+  ctx.stroke(); ctx.restore();
+}
+
+function drawE() {
+  const { ctx, w, h } = setupCanvas($("eCanvas"));
+  ctx.clearRect(0, 0, w, h);
+  const KE = 0.5 * S.m * S.v * S.v, U = S.escaped ? NaN : S.U(S.x), E = KE + U;
+  const lo = Math.min(0, S.yr[0]), hi = Math.max(S.yr[1], E || 0);
+  const Y = y => 10 + (hi - y) / (hi - lo) * (h - 34);
+  const bars = [["KE", KE, "#1f9d55"], ["U", U, "#2f6fde"], ["E", E, "#7a4fd1"]];
+  const bw = (w - 20) / 3;
+  ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "center";
+  bars.forEach(([n, v, c], i) => {
+    const x = 10 + i * bw + 6;
+    if (isFinite(v)) { ctx.fillStyle = c; const y0 = Y(0), y1 = Y(Math.max(lo, Math.min(hi, v))); ctx.fillRect(x, Math.min(y0, y1), bw - 12, Math.abs(y1 - y0)); }
+    ctx.fillStyle = "#1d2433"; ctx.textBaseline = "top"; ctx.fillText(n, x + (bw - 12) / 2, h - 20);
+  });
+  ctx.strokeStyle = "#9aa3b2"; ctx.beginPath(); ctx.moveTo(6, Y(0)); ctx.lineTo(w - 6, Y(0)); ctx.stroke();
+  $("readout").innerHTML = S.escaped ? "<span>—</span><span>particle left the graph</span>" :
+    `<span>x</span><span>${fmt(S.x)}</span><span>v</span><span>${fmt(S.v)}</span>` +
+    `<span>KE</span><span>${fmt(KE)}</span><span>U</span><span>${fmt(U)}</span><span>E</span><span>${fmt(E)}</span>` +
+    `<span>F</span><span>${fmt(-dU(S.x))}</span>`;
+}
+
+function drawAll() { drawU(); drawF(); drawT(); drawE(); }
+
+// ---------- Physics (RK4) ----------
+function accel(x, v) { return (-dU(x) - S.b * v) / S.m; }
+function step(dt) {
+  const { x, v } = S;
+  const k1x = v, k1v = accel(x, v);
+  const k2x = v + k1v * dt / 2, k2v = accel(x + k1x * dt / 2, v + k1v * dt / 2);
+  const k3x = v + k2v * dt / 2, k3v = accel(x + k2x * dt / 2, v + k2v * dt / 2);
+  const k4x = v + k3v * dt, k4v = accel(x + k3x * dt, v + k3v * dt);
+  S.x += (k1x + 2 * k2x + 2 * k3x + k4x) * dt / 6;
+  S.v += (k1v + 2 * k2v + 2 * k3v + k4v) * dt / 6;
+  S.t += dt;
+}
+let lastT = null;
+function loop(ts) {
+  if (S.running) {
+    const frame = Math.min(0.05, (ts - (lastT ?? ts)) / 1000) * S.speed * S.sc.timeScale;
+    const n = 40;
+    for (let i = 0; i < n; i++) {
+      step(frame / n);
+      if (!isFinite(S.x) || S.x < S.xr[0] || S.x > S.xr[1]) {
+        S.running = false; S.escaped = true;
+        setStatus("The particle left the plotted region: it is not bound here.", true);
+        $("playBtn").textContent = "▶ Release";
+        break;
+      }
+    }
+    S.hist.push([S.t, S.x]);
+    if (S.hist.length > 4000) S.hist.shift();
+  }
+  lastT = ts;
+  drawAll();
+  requestAnimationFrame(loop);
+}
+
+// ---------- UI ----------
+function setStatus(msg, warn) { const s = $("status"); s.textContent = msg; s.className = "status" + (warn ? " warn" : ""); }
+
+function vScale() { return Math.sqrt(2 * (S.yr[1] - S.yr[0]) / S.m); }
+
+function place(x, v = 0) {
+  S.x = Math.max(S.xr[0], Math.min(S.xr[1], x)); S.v = v;
+  S.t = 0; S.hist = [[0, S.x]]; S.escaped = false; setStatus("");
+}
+
+function updateLabels() {
+  $("v0Val").textContent = fmt(parseFloat($("v0").value) * vScale());
+  $("mVal").textContent = fmt(S.m); $("bVal").textContent = fmt(S.b); $("spVal").textContent = S.speed.toFixed(2) + "×";
+}
+
+function renderEqList() {
+  const el = $("eqList"); el.innerHTML = "";
+  const hide = $("showPrediction").checked;
+  if (!S.eqs.length) { el.innerHTML = '<div class="hint">No equilibrium points in this range.</div>'; return; }
+  S.eqs.forEach(q => {
+    const b = document.createElement("button");
+    const xs = S.sc.id === "pendulum" ? piFmt(q.x) : fmt(q.x);
+    const label = q.type === "neutral" ? `${fmt(q.x)} ≤ x ≤ ${fmt(q.x2)}` : `${S.sc.xLabel.split(" ")[0]} = ${xs}`;
+    const kind = hide ? "?" : q.type;
+    const col = hide ? "#888" : COLORS[q.type];
+    b.innerHTML = `<span class="dot" style="background:${col}"></span>${label} — <b>${kind}</b>`;
+    b.onclick = () => { stop(); place(q.type === "neutral" ? (q.x + q.x2) / 2 : q.x); };
+    el.appendChild(b);
+  });
+}
+
+function computeScales() {
+  let m = 0; const N = 600;
+  for (let i = 0; i <= N; i++) {
+    const x = S.xr[0] + (S.xr[1] - S.xr[0]) * i / N, u = S.U(x);
+    if (u > S.yr[1] || u < S.yr[0]) continue; // ignore off-screen steep parts
+    const f = Math.abs(dU(x)); if (isFinite(f)) m = Math.max(m, f);
+  }
+  S.fScale = m || 1;
+  // time scale: aim for roughly one small oscillation per ~2.5 s on screen
+  const st = S.eqs.find(q => q.type === "stable" && q.curv > 0);
+  const T = st ? 2 * Math.PI * Math.sqrt(1 / st.curv) : 2;
+  S.sc.timeScale = Math.max(0.2, Math.min(5, T / 2.5));
+  S.tSpan = 10 * S.sc.timeScale;
+}
+
+function loadScenario(id) {
+  stop();
+  const sc = SCENARIOS.find(s => s.id === id);
+  S.sc = sc;
+  $("customBox").style.display = id === "custom" ? "" : "none";
+  $("desc").innerHTML = (sc.expr ? `<p><b>${sc.expr}</b></p>` : "") + sc.text;
+  $("uTitle").textContent = `${sc.uLabel.split(" ")[0]} vs ${sc.xLabel}`;
+  if (id === "custom") { applyCustom(); return; }
+  S.U = sc.U; S.xr = sc.xr.slice(); S.yr = sc.yr.slice();
+  finishLoad(sc.x0);
+}
+
+function finishLoad(x0) {
+  S.eqs = findEquilibria();
+  computeScales();
+  renderEqList();
+  $("v0").value = 0;
+  place(x0);
+  updateLabels();
+}
+
+function applyCustom() {
+  $("customErr").textContent = "";
+  try {
+    const f = compileExpr($("customExpr").value);
+    const a = parseFloat($("cxmin").value), b = parseFloat($("cxmax").value);
+    if (!(b > a)) throw new Error("x max must be greater than x min.");
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i <= 400; i++) { const y = f(a + (b - a) * i / 400); if (isFinite(y)) { lo = Math.min(lo, y); hi = Math.max(hi, y); } }
+    if (!isFinite(lo)) throw new Error("The function has no finite values in this range.");
+    const padY = (hi - lo || 1) * 0.12;
+    S.U = f; S.xr = [a, b]; S.yr = [lo - padY, hi + padY];
+    S.sc.expr = "U = " + $("customExpr").value;
+    $("desc").innerHTML = `<p><b>${S.sc.expr.replace(/</g, "&lt;")}</b></p>` + S.sc.text;
+    finishLoad((a + b) / 2);
+  } catch (e) { $("customErr").textContent = e.message; }
+}
+
+function stop() { S.running = false; $("playBtn").textContent = "▶ Release"; }
+
+// pointer placement on U graph
+function pointerX(ev) {
+  const c = $("uCanvas"), r = c.getBoundingClientRect();
+  const pad = 48, padR = 12;
+  return S.xr[0] + (ev.clientX - r.left - pad) / (r.width - pad - padR) * (S.xr[1] - S.xr[0]);
+}
+$("uCanvas").addEventListener("pointerdown", ev => {
+  S.dragging = true; stop(); $("uCanvas").setPointerCapture(ev.pointerId);
+  place(pointerX(ev), parseFloat($("v0").value) * vScale());
+});
+$("uCanvas").addEventListener("pointermove", ev => { if (S.dragging) place(pointerX(ev), parseFloat($("v0").value) * vScale()); });
+$("uCanvas").addEventListener("pointerup", () => { S.dragging = false; });
+
+$("playBtn").onclick = () => {
+  if (S.escaped) place(S.sc.x0 ?? (S.xr[0] + S.xr[1]) / 2);
+  S.running = !S.running;
+  $("playBtn").textContent = S.running ? "❚❚ Pause" : "▶ Release";
+};
+function nudge(dir) {
+  if (S.escaped) return;
+  S.v += dir * 0.06 * vScale();
+  if (!S.running) { S.running = true; $("playBtn").textContent = "❚❚ Pause"; }
+}
+$("nudgeL").onclick = () => nudge(-1);
+$("nudgeR").onclick = () => nudge(1);
+$("resetBtn").onclick = () => { stop(); $("v0").value = 0; updateLabels(); place(S.sc.id === "custom" ? (S.xr[0] + S.xr[1]) / 2 : S.sc.x0); };
+$("v0").oninput = () => { updateLabels(); if (!S.running) { S.v = parseFloat($("v0").value) * vScale(); S.t = 0; S.hist = [[0, S.x]]; } };
+$("mass").oninput = () => { S.m = parseFloat($("mass").value); if (!S.running) S.v = parseFloat($("v0").value) * vScale(); updateLabels(); };
+$("damp").oninput = () => { S.b = parseFloat($("damp").value) * 2; updateLabels(); };
+$("speed").oninput = () => { S.speed = parseFloat($("speed").value); updateLabels(); };
+$("showPrediction").onchange = renderEqList;
+$("applyCustom").onclick = applyCustom;
+$("customExpr").addEventListener("keydown", e => { if (e.key === "Enter") applyCustom(); });
+
+const sel = $("scenario");
+SCENARIOS.forEach(s => { const o = document.createElement("option"); o.value = s.id; o.textContent = s.name; sel.appendChild(o); });
+sel.onchange = () => loadScenario(sel.value);
+
+loadScenario("spring");
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
