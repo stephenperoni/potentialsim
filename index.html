@@ -42,6 +42,7 @@
   .phys-cap { font-size: 14px; margin: 0 0 4px; }
   .small canvas { height: 210px; }
   .plot-title { font-size: 13px; color: var(--muted); margin: 0 0 4px; display: flex; justify-content: space-between; }
+  .eqd { font-size: 12px; color: var(--muted); margin: 2px 0 0 16px; font-variant-numeric: tabular-nums; }
   #eqList button { display: block; width: 100%; text-align: left; margin-top: 5px; font-size: 13px; }
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
   .status { font-size: 14px; min-height: 1.4em; }
@@ -107,6 +108,7 @@
     <div class="card">
       <div class="plot-title"><span>Equilibrium points (click one to place the particle there)</span></div>
       <div id="eqList"></div>
+      <div class="hint">Second-derivative test: where dU/dx = 0, U″ &gt; 0 means stable and U″ &lt; 0 means unstable. U″ = 0 doesn't decide it by itself. Near a stable point the particle acts like a spring with k_eff = U″, so small oscillations have period T = 2π√(m/U″).</div>
     </div>
   </aside>
 
@@ -517,7 +519,8 @@ function drawE() {
   $("readout").innerHTML = S.escaped ? "<span>—</span><span>particle left the graph</span>" :
     `<span>x</span><span>${fmt(S.x)}</span><span>v</span><span>${fmt(S.v)}</span>` +
     `<span>KE</span><span>${fmt(KE)}</span><span>U</span><span>${fmt(U)}</span><span>E</span><span>${fmt(E)}</span>` +
-    `<span>F</span><span>${fmt(-dU(S.x))}</span>`;
+    `<span>F</span><span>${fmt(-dU(S.x))}</span>` +
+    `<span title="second derivative of U at the particle">U″</span><span>${fmt(d2U(S.x))}</span>`;
 }
 
 // ---------- Real-world picture ----------
@@ -715,7 +718,14 @@ function renderEqList() {
     const label = q.type === "neutral" ? `${fmt(q.x)} ≤ x ≤ ${fmt(q.x2)}` : `${S.sc.xLabel.split(" ")[0]} = ${xs}`;
     const kind = hide ? "?" : q.type;
     const col = hide ? "#888" : COLORS[q.type];
-    b.innerHTML = `<span class="dot" style="background:${col}"></span>${label} — <b>${kind}</b>`;
+    let detail = "";
+    if (!hide) {
+      const hasUnits = S.sc.uLabel.includes("(J)");
+      if (q.type === "neutral") detail = "U″ = 0 (flat: no restoring force)";
+      else if (q.type === "stable") detail = `U″ = ${fmt(q.curv)} &gt; 0 · k_eff = ${fmt(q.curv)}${hasUnits ? (S.sc.id === "pendulum" ? " J/rad²" : " N/m") : ""} · T = 2π√(m/U″) = ${fmt(2 * Math.PI * Math.sqrt(S.m / q.curv))}${hasUnits ? " s" : ""}`;
+      else detail = `U″ = ${fmt(q.curv)} &lt; 0 (no oscillation: it runs away)`;
+    }
+    b.innerHTML = `<span class="dot" style="background:${col}"></span>${label} — <b>${kind}</b>` + (detail ? `<div class="eqd">${detail}</div>` : "");
     b.onclick = () => { stop(); place(q.type === "neutral" ? (q.x + q.x2) / 2 : q.x); };
     el.appendChild(b);
   });
@@ -803,7 +813,7 @@ $("nudgeL").onclick = () => nudge(-1);
 $("nudgeR").onclick = () => nudge(1);
 $("resetBtn").onclick = () => { stop(); $("v0").value = 0; updateLabels(); place(S.sc.id === "custom" ? (S.xr[0] + S.xr[1]) / 2 : S.sc.x0); };
 $("v0").oninput = () => { updateLabels(); if (!S.running) { S.v = parseFloat($("v0").value) * vScale(); S.t = 0; S.hist = [[0, S.x]]; } };
-$("mass").oninput = () => { S.m = parseFloat($("mass").value); if (!S.running) S.v = parseFloat($("v0").value) * vScale(); updateLabels(); };
+$("mass").oninput = () => { S.m = parseFloat($("mass").value); if (!S.running) S.v = parseFloat($("v0").value) * vScale(); updateLabels(); renderEqList(); };
 $("damp").oninput = () => { S.b = parseFloat($("damp").value) * 2; updateLabels(); };
 $("speed").oninput = () => { S.speed = parseFloat($("speed").value); updateLabels(); };
 $("showPrediction").onchange = renderEqList;
